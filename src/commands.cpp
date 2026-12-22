@@ -2,7 +2,7 @@
 
 #include "commands.hpp"
 
-std::string handle_command(const std::vector<std::string>& args){
+std::string handle_command(const std::vector<std::string>& args, std::unordered_map<std::string, std::string>& store){
     if (args.empty()) return "";
     std::string cmd = args[0];
     for (char& c : cmd) {
@@ -18,6 +18,12 @@ std::string handle_command(const std::vector<std::string>& args){
         else{
             return "$" + std::to_string(args[1].size()) + "\r\n" + args[1] + "\r\n";
         }
+    }
+    else if (cmd == "SET"){
+
+    }
+    else if (cmd == "GET"){
+        
     }
     else {
         return "-ERR unknown command\r\n";

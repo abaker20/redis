@@ -14,12 +14,11 @@
 - Handle multiple clients connected simultaneously (e.g., two concurrent `redis-cli PING` requests -> two separate `+PONG\r\n` responses).
 - Implementation: single-threaded `poll()` event loop with deferred `new_fds` / `fds_to_remove` updates and per-client `std::unordered_map<int, std::string> read_buffer`.
 
-## 5. Implement the ECHO command (`#qq0`) — In Progress
-- Support `ECHO <arg>`, returning `<arg>` encoded as a **RESP bulk string**.
-- **Input (RESP Array):** `*2\r\n$4\r\nECHO\r\n$3\r\nhey\r\n` -> `["ECHO", "hey"]`.
-- **Output (RESP Bulk String):** `$3\r\nhey\r\n`.
-- **Requirements:**
-  - Command names are **case-insensitive** (`ECHO`, `echo`, `EcHo`).
-  - Argument is randomized (no hardcoding).
-  - Recommended: build a proper RESP parser now (reused in later stages).
-  - Keep existing `PING` support working (`+PONG\r\n`).
+## 5. Implement the ECHO command (`#qq0`) — Completed
+- Support `ECHO <arg>`, returning `<arg>` encoded as a **RESP bulk string** (`$<len>\r\n<arg>\r\n`).
+- Built `src/resp.hpp`/`src/resp.cpp` (`parse_command`) returning `ParseStatus` (`Ok`/`Incomplete`/`Error`), `args`, and `bytes_consumed`, plus `src/commands.hpp`/`src/commands.cpp` (`handle_command`) with case-insensitive command dispatch.
+
+## 6. Implement the SET & GET commands (`#la7`) — In Progress
+- `SET <key> <value>` → stores key/value, replies `+OK\r\n` (RESP simple string). Extra options (`EX`, `PX`) come in a later stage.
+- `GET <key>` → replies with value encoded as a **RESP bulk string** (`$<len>\r\n<value>\r\n`), or null bulk string (`$-1\r\n`) if the key does not exist.
+- Keys and values are randomized (no hardcoding).

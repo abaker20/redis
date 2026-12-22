@@ -61,6 +61,9 @@ int main(int argc, char **argv) {
 
 
 
+    // Hash map to store args
+    std::unordered_map<std::string, std::string> store;
+
 
   // Single-threaded poll() event loop:
   // - pollfds holds the listening socket plus all connected client sockets.
@@ -114,7 +117,7 @@ int main(int argc, char **argv) {
                   }
                   else if (result.status == ParseStatus::Ok){
                     read_buffer[client.fd].erase(0, result.bytes_consumed);
-                    std::string response = handle_command(result.args);
+                    std::string response = handle_command(result.args, store);
                     if (response != ""){ send(client.fd, response.data(), response.size(), 0); }
                   }
                   else{
