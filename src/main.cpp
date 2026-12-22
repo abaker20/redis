@@ -14,6 +14,9 @@
 #include <algorithm>
 #include <cerrno>
 
+#include "resp.hpp"
+#include "commands.hpp"
+
 int main(int argc, char **argv) {
   // Flush after every std::cout / std::cerr
   std::cout << std::unitbuf;
@@ -59,19 +62,31 @@ int main(int argc, char **argv) {
 
 
 
+  // Single-threaded poll() event loop:
+  // - pollfds holds the listening socket plus all connected client sockets.
+  //   (Portable across macOS and Linux; epoll/kqueue would be O(active) instead of O(N).)
+  // - read_buffer stores partial incoming bytes per client_fd so TCP splits
+  //   and pipelined commands never block other clients.
   std::vector<pollfd> pollfds;
   pollfds.push_back({server_fd, POLLIN, 0});
   std::unordered_map<int, std::string> read_buffer;
 
 
   while(true) {
+    // Wait indefinitely (-1) until at least one watched socket has an event.
+    // Returns > 0 (count of ready fds), 0 (timeout), or -1 (error; check errno).
     int ready = poll(pollfds.data(), pollfds.size(), -1);
+    // Defer additions/removals until after iterating pollfds to avoid
+    // iterator invalidation (push_back) and skipped elements (erase).
     std::vector<pollfd> new_fds;
     std::vector<int> fds_to_remove;
     if (ready > 0) {
       for (const auto& client : pollfds) {
+        // Use bitwise & (not ==) because revents is a bitmask and can combine flags (e.g. POLLIN | POLLHUP).
         if (client.revents & POLLIN) {
           if (client.fd == server_fd){
+            // Listening socket readable -> new client waiting to be accepted.
+            // Reset client_addr_len before each accept() because the OS modifies it in place.
             client_addr_len = sizeof(client_addr);
             int client_fd = accept(server_fd, (struct sockaddr*)&client_addr, (socklen_t*)&client_addr_len);
             if (client_fd >= 0){
@@ -79,17 +94,41 @@ int main(int argc, char **argv) {
             }
           }
           else {
+              // Existing client socket readable -> read up to 4 KB (1 memory page) into a temp buffer.
               char temp_buffer[4096];
               int flag = recv(client.fd, temp_buffer, 4096, 0);
               if (flag > 0){
+                // Pass `flag` (bytes read) because recv() does not null-terminate temp_buffer
+                // and Redis bulk strings are binary-safe (may contain '\0').
                 read_buffer[client.fd].append(temp_buffer, flag);
-                const char *response = "+PONG\r\n";
-                send(client.fd, response, strlen(response), 0);
+                while (true){
+                  auto result = parse_command(read_buffer[client.fd]);
+                  if (result.status == ParseStatus::Error){
+                    const char *response = "-ERR protocol error\r\n";
+                    send(client.fd, response, strlen(response), 0);
+                    fds_to_remove.push_back(client.fd);
+                    break;
+                  }
+                  else if (result.status == ParseStatus::Incomplete){
+                    break;
+                  }
+                  else if (result.status == ParseStatus::Ok){
+                    read_buffer[client.fd].erase(0, result.bytes_consumed);
+                    std::string response = handle_command(result.args);
+                    if (response != ""){ send(client.fd, response.data(), response.size(), 0); }
+                  }
+                  else{
+
+                  }
+                }
               }
               else if (flag == 0){
+                // 0 means the client cleanly disconnected (EOF).
                 fds_to_remove.push_back(client.fd);
               }
               else{
+                // -1 with EAGAIN/EWOULDBLOCK means "no bytes right now"; EINTR means signal interrupted.
+                // Keep the socket open in those cases; otherwise treat as a real error and remove it.
                 if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR){
 
                 }
@@ -101,9 +140,12 @@ int main(int argc, char **argv) {
           }
         }
       }
+      // Register newly accepted clients for future poll() iterations.
       for (const auto& newfds : new_fds){
         pollfds.push_back(newfds);
       }
+      // Clean up disconnected/errored clients:
+      // erase from read_buffer to avoid memory leaks AND stale data if the OS reuses the fd number.
       for (const auto& fd : fds_to_remove){
         close(fd);
         read_buffer.erase(fd);
@@ -113,6 +155,7 @@ int main(int argc, char **argv) {
       }
     }
     else if (ready < 0){
+      // EINTR just means a signal interrupted poll(); retry the loop.
       if (errno == EINTR){
         continue;
       }
@@ -127,3 +170,5 @@ int main(int argc, char **argv) {
 
   return 0;
 }
+
+
