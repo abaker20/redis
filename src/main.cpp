@@ -8,6 +8,12 @@
 #include <arpa/inet.h>
 #include <netdb.h>
 
+#include <poll.h>
+#include <vector>
+#include <unordered_map>
+#include <algorithm>
+#include <cerrno>
+
 int main(int argc, char **argv) {
   // Flush after every std::cout / std::cerr
   std::cout << std::unitbuf;
@@ -49,24 +55,74 @@ int main(int argc, char **argv) {
 
   // You can use print statements as follows for debugging, they'll be visible when running tests.
   std::cout << "Logs from your program will appear here!\n";
-  
 
-  int client_fd = accept(server_fd, (struct sockaddr*)&client_addr, (socklen_t*)&client_addr_len);
-  std::cout << "Client connected\n";
 
-  char buffer[1024];
-  while (true) {
-    int bytes_received = recv(client_fd, buffer, sizeof(buffer), 0);
-    if (bytes_received <= 0) {
-      break;
+
+
+  std::vector<pollfd> pollfds;
+  pollfds.push_back({server_fd, POLLIN, 0});
+  std::unordered_map<int, std::string> read_buffer;
+
+
+  while(true) {
+    int ready = poll(pollfds.data(), pollfds.size(), -1);
+    std::vector<pollfd> new_fds;
+    std::vector<int> fds_to_remove;
+    if (ready > 0) {
+      for (const auto& client : pollfds) {
+        if (client.revents & POLLIN) {
+          if (client.fd == server_fd){
+            client_addr_len = sizeof(client_addr);
+            int client_fd = accept(server_fd, (struct sockaddr*)&client_addr, (socklen_t*)&client_addr_len);
+            if (client_fd >= 0){
+              new_fds.push_back({client_fd, POLLIN, 0});
+            }
+          }
+          else {
+              char temp_buffer[4096];
+              int flag = recv(client.fd, temp_buffer, 4096, 0);
+              if (flag > 0){
+                read_buffer[client.fd].append(temp_buffer, flag);
+                const char *response = "+PONG\r\n";
+                send(client.fd, response, strlen(response), 0);
+              }
+              else if (flag == 0){
+                fds_to_remove.push_back(client.fd);
+              }
+              else{
+                if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR){
+
+                }
+                else {
+                  fds_to_remove.push_back(client.fd);
+                }
+              }
+              
+          }
+        }
+      }
+      for (const auto& newfds : new_fds){
+        pollfds.push_back(newfds);
+      }
+      for (const auto& fd : fds_to_remove){
+        close(fd);
+        read_buffer.erase(fd);
+        auto it = std::remove_if(pollfds.begin(), pollfds.end(),
+                         [fd](const pollfd& x) { return x.fd == fd; });
+        pollfds.erase(it, pollfds.end());
+      }
     }
-    const char *response = "+PONG\r\n";
-    send(client_fd, response, strlen(response), 0);
+    else if (ready < 0){
+      if (errno == EINTR){
+        continue;
+      }
+      else{
+        std::cerr << "Error" << std::endl;
+        break;
+      }
+    }
   }
 
-  
-  
-  close(client_fd);
   close(server_fd);
 
   return 0;
