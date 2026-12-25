@@ -34,11 +34,11 @@ std::string handle_command(const std::vector<std::string>& args, std::unordered_
             return "-ERR wrong number of arguments for 'get' command\r\n";
         }
         else{
-            auto it = store[args[1]];
+            auto it = store.find(args[1]);
             if (it == store.end()){
                 return "$-1\r\n";
             }
-            return "$" + std::to_string(it*) + "\r\n" + it* + "\r\n";
+            return "$" + std::to_string(it->second) + "\r\n" + it->second + "\r\n";
         }
     }
     else {
