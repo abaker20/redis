@@ -62,7 +62,7 @@ std::string handle_command(const std::vector<std::string>& args, std::unordered_
         else{
             auto it = store.find(args[1]);
             auto exp_it = expiry.find(args[1]);
-            if (Clock::now() >= exp_it->second){
+            if (exp_it != expiry.end() && Clock::now() >= exp_it->second){
                 store.erase(args[1]);
                 expiry.erase(args[1]);
                 return "$-1\r\n";
