@@ -20,10 +20,25 @@ std::string handle_command(const std::vector<std::string>& args, std::unordered_
         }
     }
     else if (cmd == "SET"){
-
+        if (args.size() != 3){
+            return "-ERR wrong number of arguments for 'set' command\r\n";
+        }
+        else{
+            store[args[1]] = args[2];
+            return "+OK\r\n";
+        }
     }
     else if (cmd == "GET"){
-        
+        if (args.size() != 2){
+            return "-ERR wrong number of arguments for 'get' command\r\n";
+        }
+        else{
+            auto it = store[args[1]];
+            if (it == store.end()){
+                return "$-1\r\n";
+            }
+            return "$" + std::to_string(it*) + "\r\n" + it* + "\r\n";
+        }
     }
     else {
         return "-ERR unknown command\r\n";
