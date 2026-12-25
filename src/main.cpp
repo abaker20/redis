@@ -14,10 +14,14 @@
 #include <algorithm>
 #include <cerrno>
 
+
+
 #include "resp.hpp"
 #include "commands.hpp"
 
 int main(int argc, char **argv) {
+
+
   // Flush after every std::cout / std::cerr
   std::cout << std::unitbuf;
   std::cerr << std::unitbuf;
@@ -61,9 +65,9 @@ int main(int argc, char **argv) {
 
 
 
-    // Hash map to store args
-    std::unordered_map<std::string, std::string> store;
-
+  // Hash map to store args & expiry times
+  std::unordered_map<std::string, std::string> store;
+  std::unordered_map<std::string, std::chrono::steady_clock::time_point> expiry;
 
   // Single-threaded poll() event loop:
   // - pollfds holds the listening socket plus all connected client sockets.
@@ -117,7 +121,7 @@ int main(int argc, char **argv) {
                   }
                   else if (result.status == ParseStatus::Ok){
                     read_buffer[client.fd].erase(0, result.bytes_consumed);
-                    std::string response = handle_command(result.args, store);
+                    std::string response = handle_command(result.args, store, expiry);
                     if (response != ""){ send(client.fd, response.data(), response.size(), 0); }
                   }
                   else{

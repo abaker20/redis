@@ -18,7 +18,11 @@
 - Support `ECHO <arg>`, returning `<arg>` encoded as a **RESP bulk string** (`$<len>\r\n<arg>\r\n`).
 - Built `src/resp.hpp`/`src/resp.cpp` (`parse_command`) returning `ParseStatus` (`Ok`/`Incomplete`/`Error`), `args`, and `bytes_consumed`, plus `src/commands.hpp`/`src/commands.cpp` (`handle_command`) with case-insensitive command dispatch.
 
-## 6. Implement the SET & GET commands (`#la7`) — In Progress
-- `SET <key> <value>` → stores key/value, replies `+OK\r\n` (RESP simple string). Extra options (`EX`, `PX`) come in a later stage.
-- `GET <key>` → replies with value encoded as a **RESP bulk string** (`$<len>\r\n<value>\r\n`), or null bulk string (`$-1\r\n`) if the key does not exist.
-- Keys and values are randomized (no hardcoding).
+## 6. Implement the SET & GET commands (`#la7`) — Completed
+- `SET <key> <value>` stores key/value in an `std::unordered_map<std::string, std::string>` passed by reference to `handle_command`, replies `+OK\r\n`.
+- `GET <key>` uses `store.find(key)` and replies `$<len>\r\n<value>\r\n`, or `$-1\r\n` if missing (empty string values return `$0\r\n\r\n`).
+
+## 7. Expiry (`#yz1`) — In Progress
+- Support `SET <key> <value> PX <milliseconds>` (options are case-insensitive: `PX`, `px`, `pX`; `EX <seconds>` easy bonus).
+- Immediate `GET <key>` returns `$<len>\r\n<value>\r\n`.
+- After the expiry elapses, `GET <key>` returns `$-1\r\n`.

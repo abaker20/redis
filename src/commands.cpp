@@ -1,9 +1,15 @@
 #include <cctype>
-#include <unordered_map>
+
 
 #include "commands.hpp"
 
-std::string handle_command(const std::vector<std::string>& args, std::unordered_map<std::string, std::string>& store){
+
+static bool parse_int64(const std::string& s, int64_t& out) {
+    auto [ptr, ec] = std::from_chars(s.data(), s.data() + s.size(), out);
+    return ec == std::errc() && ptr == s.data() + s.size();
+}
+
+std::string handle_command(const std::vector<std::string>& args, std::unordered_map<std::string, std::string>& store, std::unordered_map<std::string, std::chrono::steady_clock::time_point>& expiry){
     if (args.empty()) return "";
     std::string cmd = args[0];
     for (char& c : cmd) {
@@ -21,11 +27,31 @@ std::string handle_command(const std::vector<std::string>& args, std::unordered_
         }
     }
     else if (cmd == "SET"){
-        if (args.size() != 3){
+        if (args.size() != 3 && args.size() != 5){
             return "-ERR wrong number of arguments for 'set' command\r\n";
         }
         else{
-            store[args[1]] = args[2];
+            if (args.size() == 5){
+                std::string time_type = args[3];
+                for (char& letter : time_type) {
+                    letter = static_cast<char>(std::toupper(static_cast<unsigned char>(letter)));
+                }
+                int64_t ttll = 0;
+                if (!parse_int64(args[4], ttll) || ttll <= 0) {return "-ERR invalid time value for 'set' command\r\n";}
+                if (time_type == "PX"){
+                    expiry[args[1]] = std::chrono::steady_clock::now() + std::chrono::milliseconds(ttll);
+                }
+                else if (time_type == "EX"){
+                    expiry[args[1]] = std::chrono::steady_clock::now() + std::chrono::seconds(ttll);
+                }
+                else{
+                    return "-ERR syntax error\r\n";
+                }
+                store[args[1]] = args[2];
+            }
+            else{
+                expiry.erase(args[1]);
+            }
             return "+OK\r\n";
         }
     }
@@ -35,6 +61,10 @@ std::string handle_command(const std::vector<std::string>& args, std::unordered_
         }
         else{
             auto it = store.find(args[1]);
+            if (steady_clock::now() >= exp_it->second){
+                store.erase(args[1]);
+                expiry.erase(args[1]);
+            }
             if (it == store.end()){
                 return "$-1\r\n";
             }
